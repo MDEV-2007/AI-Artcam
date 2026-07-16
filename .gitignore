@@ -1,0 +1,11 @@
+outputs/
+__pycache__/
+*.pyc
+.venv/
+sample.png
+door.jpg
+aiartcam/weights/
+*.pth
+*.onnx
+*.engine
+.pytest_cache/

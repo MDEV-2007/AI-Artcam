@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI ArtCAM — rasm tozalash va vektorlash</title>
+<style>
+  :root { --bg:#0f1115; --panel:#1a1d24; --line:#2a2f3a; --txt:#e6e8ec;
+          --muted:#8b93a3; --accent:#4c8dff; --ok:#3ddc84; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,Segoe UI,Roboto,sans-serif;
+         background:var(--bg); color:var(--txt); }
+  header { padding:16px 24px; border-bottom:1px solid var(--line); }
+  header h1 { margin:0; font-size:18px; }
+  header p { margin:4px 0 0; color:var(--muted); font-size:13px; }
+  .wrap { display:grid; grid-template-columns:330px 1fr; height:calc(100vh - 61px); }
+  .panel { background:var(--panel); border-right:1px solid var(--line);
+           padding:18px; overflow-y:auto; }
+  .view { padding:18px; overflow:auto; }
+  label { display:block; font-size:12px; color:var(--muted); margin:14px 0 4px; }
+  input[type=file] { width:100%; font-size:12px; }
+  input[type=range] { width:100%; }
+  input[type=number], select { width:100%; background:#12151b; color:var(--txt);
+           border:1px solid var(--line); border-radius:6px; padding:6px 8px; font-size:13px; }
+  .row { display:flex; align-items:center; gap:8px; }
+  .row .val { min-width:42px; text-align:right; color:var(--txt); font-size:12px; }
+  .chk { display:flex; align-items:center; gap:8px; margin-top:12px; }
+  button.run { width:100%; margin-top:18px; padding:11px; border:0; border-radius:8px;
+           background:var(--accent); color:#fff; font-size:14px; font-weight:600; cursor:pointer; }
+  button.run:disabled { opacity:.5; cursor:not-allowed; }
+  .modeSel { display:flex; gap:8px; margin:14px 0 4px; }
+  .modeSel button { flex:1; padding:9px; border-radius:8px; border:1px solid var(--line);
+           background:#12151b; color:var(--muted); font-size:13px; cursor:pointer; }
+  .modeSel button.active { background:var(--accent); color:#fff; border-color:var(--accent); font-weight:600; }
+  .dl { display:flex; flex-wrap:wrap; gap:8px; margin-top:14px; }
+  .dl a { flex:1; min-width:80px; text-align:center; padding:9px; border-radius:8px; text-decoration:none;
+          background:#12151b; border:1px solid var(--line); color:var(--txt); font-size:13px; }
+  .dl a.primary { background:var(--ok); color:#062; border-color:var(--ok); font-weight:600; }
+  .tabs { display:flex; gap:8px; margin-bottom:12px; flex-wrap:wrap; }
+  .tabs button { padding:7px 14px; background:#12151b; border:1px solid var(--line);
+           color:var(--muted); border-radius:8px; font-size:13px; cursor:pointer; }
+  .tabs button.active { background:var(--accent); color:#fff; border-color:var(--accent); }
+  .stage { background:#0a0c10; border:1px solid var(--line); border-radius:10px;
+           min-height:70%; display:flex; align-items:center; justify-content:center; overflow:auto; }
+  .stage img, .stage svg { max-width:100%; height:auto; }
+  .stats { margin-top:12px; font-size:12px; color:var(--muted); display:flex; flex-wrap:wrap; gap:14px; }
+  .stats b { color:var(--txt); }
+  .hint { font-size:11px; color:var(--muted); line-height:1.4; }
+  .empty { color:var(--muted); font-size:14px; text-align:center; padding:40px; }
+  .err { color:#ff6b6b; font-size:13px; margin-top:12px; }
+  .note { background:#141a24; border:1px solid #223; border-radius:8px; padding:10px 12px;
+          font-size:12px; color:var(--muted); margin-top:12px; line-height:1.5; }
+</style>
+</head>
+<body>
+<header>
+  <h1>AI ArtCAM</h1>
+  <p>Eshik/mebel naqshi rasmini tozalab, ArtCAM uchun podложka yoki DXF tayyorlaydi</p>
+</header>
+
+<div class="wrap">
+  <div class="panel">
+    <label>1. Rasm yuklang</label>
+    <input type="file" id="file" accept="image/*">
+
+    <div class="modeSel">
+      <button data-mode="clean" class="active">🧹 Tozalash</button>
+      <button data-mode="centerline">✏️ Chiziq → DXF</button>
+      <button data-mode="vector">📐 Vektor</button>
+    </div>
+
+    <!-- === CLEANUP MODE === -->
+    <div id="cleanCtl">
+      <label>Yorug'likni tekislash <span class="hint">(flat-field)</span></label>
+      <div class="row"><input type="range" id="flat_sigma" min="5" max="80" value="25"><span class="val" id="flat_sigmaV">25</span></div>
+      <label>Mahalliy kontrast <span class="hint">(CLAHE)</span></label>
+      <div class="row"><input type="range" id="clahe_clip" min="1" max="8" step="0.5" value="2.5"><span class="val" id="clahe_clipV">2.5</span></div>
+      <label>Chetlarni kuchaytirish <span class="hint">(unsharp)</span></label>
+      <div class="row"><input type="range" id="unsharp" min="0" max="3" step="0.1" value="1.0"><span class="val" id="unsharpV">1.0</span></div>
+      <label>Shovqinni kamaytirish</label>
+      <div class="row"><input type="range" id="denoise" min="0" max="15" value="5"><span class="val" id="denoiseV">5</span></div>
+      <label>Chiziq o'tkirligi <span class="hint">(XDoG)</span></label>
+      <div class="row"><input type="range" id="xdog_p" min="5" max="40" value="20"><span class="val" id="xdog_pV">20</span></div>
+      <label>Chiziq zichligi <span class="hint">(ostona)</span></label>
+      <div class="row"><input type="range" id="xdog_eps" min="0.2" max="0.9" step="0.05" value="0.5"><span class="val" id="xdog_epsV">0.5</span></div>
+      <div class="note">Natija — ArtCAM'ga fon (bitmap) sifatida yuklab, ustidan chizasiz.
+        "Line-art" eng qulay podложka. Bu <b>tayyor DXF emas</b> — qo'lda chizishni tezlashtiruvchi vosita.</div>
+    </div>
+
+    <!-- === CENTERLINE MODE === -->
+    <div id="centerlineCtl" style="display:none">
+      <label>Tafsilot filtri <span class="hint">(qisqa chiziqlarni tashlash — past=tafsilotli, baland=toza)</span></label>
+      <div class="row"><input type="range" id="cl_min_branch" min="8" max="60" value="25"><span class="val" id="cl_min_branchV">25</span></div>
+      <label>Bo'shliqlarni ulash <span class="hint">(uzilgan chiziqlar)</span></label>
+      <div class="row"><input type="range" id="cl_close_gaps" min="0" max="8" value="3"><span class="val" id="cl_close_gapsV">3</span></div>
+      <label>Shovqinni kamaytirish</label>
+      <div class="row"><input type="range" id="cl_denoise" min="0" max="15" value="9"><span class="val" id="cl_denoiseV">9</span></div>
+      <label>Silliqlash</label>
+      <div class="row"><input type="range" id="cl_simplify" min="0" max="6" step="0.5" value="2.0"><span class="val" id="cl_simplifyV">2.0</span></div>
+      <label>DXF eni (mm) <span class="hint">(0 = px'da)</span></label>
+      <input type="number" id="cl_target_width_mm" min="0" step="10" value="0">
+      <div class="note">Zanjir: foto → tozalash → <b>skelet (markaziy chiziq)</b> → DXF.
+        Har naqsh chizig'i <b>bitta toza chiziq</b> bo'ladi (ikki tomonlama emas).
+        Relief fotoda tafsilot ↔ tozalik o'rtasida muvozanat toping.</div>
+    </div>
+
+    <!-- === VECTOR MODE === -->
+    <div id="vectorCtl" style="display:none">
+      <label>Usul</label>
+      <select id="method">
+        <option value="threshold">Threshold</option>
+        <option value="edges">Qirralar / Canny</option>
+      </select>
+      <label>Blok o'lchami</label>
+      <div class="row"><input type="range" id="block_size" min="3" max="99" step="2" value="25"><span class="val" id="block_sizeV">25</span></div>
+      <label>C ofset</label>
+      <div class="row"><input type="range" id="c_value" min="-10" max="40" value="10"><span class="val" id="c_valueV">10</span></div>
+      <label>Bo'shliqlarni ulash</label>
+      <div class="row"><input type="range" id="close_gaps" min="0" max="10" value="3"><span class="val" id="close_gapsV">3</span></div>
+      <label>Mayda dog'larni tashlash (min maydon)</label>
+      <div class="row"><input type="range" id="min_area" min="0" max="500" step="5" value="40"><span class="val" id="min_areaV">40</span></div>
+      <label>Silliqlash</label>
+      <div class="row"><input type="range" id="simplify" min="0" max="8" step="0.5" value="1.5"><span class="val" id="simplifyV">1.5</span></div>
+      <label>DXF eni (mm) <span class="hint">(0 = px'da)</span></label>
+      <input type="number" id="target_width_mm" min="0" step="10" value="0">
+      <div class="chk"><input type="checkbox" id="invert"><label style="margin:0">Rangni ag'darish</label></div>
+      <div class="note">Vektor/DXF <b>tekis chizma yoki trafaret</b> rasmlarda yaxshi ishlaydi.
+        O'yilgan (relief) eshik fotosida yaxshi natija bermaydi — bunga "Tozalash" rejimidan foydalaning.</div>
+    </div>
+
+    <button class="run" id="run" disabled>Ishlash</button>
+    <div class="err" id="err"></div>
+    <div class="dl" id="dl" style="display:none"></div>
+  </div>
+
+  <div class="view">
+    <div class="tabs" id="tabs"></div>
+    <div class="stage" id="stage">
+      <div class="empty">Rasm yuklang va "Ishlash" tugmasini bosing.<br>Natija shu yerda ko'rinadi.</div>
+    </div>
+    <div class="stats" id="stats"></div>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+["flat_sigma","clahe_clip","unsharp","denoise","xdog_p","xdog_eps",
+ "cl_min_branch","cl_close_gaps","cl_denoise","cl_simplify",
+ "block_size","c_value","close_gaps","min_area","simplify"].forEach(id => {
+  const el = $(id), out = $(id+"V");
+  if (el && out) el.addEventListener("input", () => out.textContent = el.value);
+});
+
+let mode = "clean";
+let result = null;   // {variants|svg|binary_png, token}
+
+document.querySelectorAll(".modeSel button").forEach(b => {
+  b.addEventListener("click", () => {
+    document.querySelectorAll(".modeSel button").forEach(x => x.classList.remove("active"));
+    b.classList.add("active");
+    mode = b.dataset.mode;
+    $("cleanCtl").style.display = mode === "clean" ? "block" : "none";
+    $("centerlineCtl").style.display = mode === "centerline" ? "block" : "none";
+    $("vectorCtl").style.display = mode === "vector" ? "block" : "none";
+    result = null; $("dl").style.display = "none"; $("tabs").innerHTML = "";
+    $("stage").innerHTML = '<div class="empty">"Ishlash" tugmasini bosing.</div>';
+    $("stats").innerHTML = "";
+  });
+});
+
+$("file").addEventListener("change", () => { $("run").disabled = !$("file").files.length; });
+
+function setTabs(items, active) {
+  $("tabs").innerHTML = items.map((t,i) =>
+    `<button data-key="${t.key}" class="${i===0?'active':''}">${t.label}</button>`).join("");
+  document.querySelectorAll("#tabs button").forEach(b => {
+    b.addEventListener("click", () => {
+      document.querySelectorAll("#tabs button").forEach(x => x.classList.remove("active"));
+      b.classList.add("active");
+      showTab(b.dataset.key);
+    });
+  });
+  showTab(items[0].key);
+}
+
+function showTab(key) {
+  if (!result) return;
+  if (mode === "clean") $("stage").innerHTML = `<img src="${result.variants[key]}">`;
+  else if (mode === "centerline") {
+    if (key === "vector") $("stage").innerHTML = result.svg;
+    else $("stage").innerHTML = `<img src="${result.skeleton_png}">`;
+  }
+  else if (key === "vector") $("stage").innerHTML = result.svg;
+  else $("stage").innerHTML = `<img src="${result.binary_png}">`;
+}
+
+$("run").addEventListener("click", async () => {
+  const f = $("file").files[0]; if (!f) return;
+  $("err").textContent = "";
+  $("run").disabled = true; $("run").textContent = "Ishlanmoqda...";
+  const fd = new FormData(); fd.append("image", f);
+  let url;
+  if (mode === "clean") {
+    url = "/api/enhance";
+    ["flat_sigma","clahe_clip","unsharp","denoise","xdog_p","xdog_eps"]
+      .forEach(id => fd.append(id, $(id).value));
+  } else if (mode === "centerline") {
+    url = "/api/centerline";
+    fd.append("denoise", $("cl_denoise").value);
+    fd.append("close_gaps", $("cl_close_gaps").value);
+    fd.append("min_branch", $("cl_min_branch").value);
+    fd.append("simplify", $("cl_simplify").value);
+    fd.append("target_width_mm", $("cl_target_width_mm").value);
+  } else {
+    url = "/api/process";
+    fd.append("method", $("method").value);
+    ["block_size","c_value","close_gaps","min_area","simplify","target_width_mm"]
+      .forEach(id => fd.append(id, $(id).value));
+    fd.append("invert", $("invert").checked ? "true" : "false");
+  }
+  try {
+    const r = await fetch(url, { method:"POST", body:fd });
+    if (!r.ok) { const e = await r.json().catch(()=>({detail:"Xatolik"})); throw new Error(e.detail); }
+    result = await r.json();
+    const s = result.stats;
+    if (mode === "clean") {
+      setTabs([{key:"lineart",label:"✏️ Line-art"},{key:"enhanced",label:"🌓 Enhanced"},{key:"flat",label:"💡 Flat"}]);
+      $("dl").innerHTML =
+        `<a class="primary" href="/download-png/${result.token}/lineart" download>Line-art PNG</a>`+
+        `<a href="/download-png/${result.token}/enhanced" download>Enhanced</a>`+
+        `<a href="/download-png/${result.token}/flat" download>Flat</a>`;
+      $("stats").innerHTML = `<span>O'lcham: <b>${s.width_px}×${s.height_px}px</b></span><span>Vaqt: <b>${s.elapsed_ms}ms</b></span>`;
+    } else if (mode === "centerline") {
+      setTabs([{key:"vector",label:"✏️ Chiziqlar"},{key:"skeleton",label:"🦴 Skelet"}]);
+      $("dl").innerHTML =
+        `<a class="primary" href="/download/${result.token}.dxf" download>DXF yuklab olish</a>`+
+        `<a href="/download/${result.token}.svg" download>SVG</a>`;
+      $("stats").innerHTML =
+        `<span>O'lcham: <b>${s.width_px}×${s.height_px}px</b></span><span>Chiziqlar: <b>${s.lines}</b></span>`+
+        `<span>Nuqtalar: <b>${s.points}</b></span><span>Vaqt: <b>${s.elapsed_ms}ms</b></span>`+
+        (s.scale_mm_per_px>0?`<span>Masshtab: <b>${s.scale_mm_per_px} mm/px</b></span>`:"");
+    } else {
+      setTabs([{key:"vector",label:"Vektor"},{key:"binary",label:"Binar maska"}]);
+      $("dl").innerHTML =
+        `<a class="primary" href="/download/${result.token}.dxf" download>DXF yuklab olish</a>`+
+        `<a href="/download/${result.token}.svg" download>SVG</a>`;
+      $("stats").innerHTML =
+        `<span>O'lcham: <b>${s.width_px}×${s.height_px}px</b></span><span>Konturlar: <b>${s.contours}</b></span>`+
+        `<span>Nuqtalar: <b>${s.points}</b></span><span>Vaqt: <b>${s.elapsed_ms}ms</b></span>`+
+        (s.scale_mm_per_px>0?`<span>Masshtab: <b>${s.scale_mm_per_px} mm/px</b></span>`:"");
+    }
+    $("dl").style.display = "flex";
+  } catch (e) {
+    $("err").textContent = "Xatolik: " + e.message;
+  } finally {
+    $("run").disabled = false; $("run").textContent = "Ishlash";
+  }
+});
+</script>
+</body>
+</html>
